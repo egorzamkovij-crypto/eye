@@ -1,0 +1,990 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="theme-color" content="#000000" />
+  <title>The Eye 👁️</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+      -webkit-user-select: none;
+      user-select: none;
+    }
+
+    html, body {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      height: 100dvh;
+      height: -webkit-fill-available;
+      overflow: hidden;
+      overscroll-behavior: none;
+      background: #000000;
+      font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif;
+    }
+
+    canvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      touch-action: none;
+    }
+
+    #glCanvas {
+      z-index: 1;
+    }
+
+    #lashCanvas {
+      z-index: 2;
+      pointer-events: none;
+    }
+
+    /* Ultra-minimal iris color selector at bottom */
+    .palette-bar {
+      position: fixed;
+      left: 50%;
+      bottom: max(22px, env(safe-area-inset-bottom, 22px));
+      transform: translateX(-50%);
+      z-index: 10;
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      padding: 8px 14px;
+      border-radius: 999px;
+      background: rgba(14, 14, 18, 0.58);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      -webkit-backdrop-filter: blur(12px);
+      backdrop-filter: blur(12px);
+      opacity: 0.42;
+      transition: opacity 0.3s ease, background 0.3s ease;
+    }
+
+    .palette-bar:hover,
+    .palette-bar:active,
+    .palette-bar:focus-within {
+      opacity: 1;
+      background: rgba(18, 18, 24, 0.82);
+    }
+
+    .swatch {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      border: 2px solid rgba(255, 255, 255, 0.18);
+      cursor: pointer;
+      transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s ease, box-shadow 0.2s ease;
+      position: relative;
+    }
+
+    .swatch:hover {
+      transform: scale(1.18);
+    }
+
+    .swatch.active {
+      transform: scale(1.22);
+      border-color: rgba(255, 255, 255, 0.92);
+    }
+
+    .swatch[data-color="blue"] {
+      background: radial-gradient(circle at 42% 40%, #f0b858 0%, #3aa6e8 48%, #0e2e4f 100%);
+      box-shadow: 0 0 10px rgba(58, 166, 232, 0.45);
+    }
+    .swatch[data-color="green"] {
+      background: radial-gradient(circle at 42% 40%, #e6b44c 0%, #34b876 48%, #0d3a26 100%);
+      box-shadow: 0 0 10px rgba(52, 184, 118, 0.45);
+    }
+    .swatch[data-color="amber"] {
+      background: radial-gradient(circle at 42% 40%, #ffd470 0%, #c87624 52%, #3d1d08 100%);
+      box-shadow: 0 0 10px rgba(210, 128, 42, 0.45);
+    }
+    .swatch[data-color="silver"] {
+      background: radial-gradient(circle at 42% 40%, #dce6f2 0%, #8fa6bf 50%, #232d3b 100%);
+      box-shadow: 0 0 10px rgba(170, 198, 224, 0.42);
+    }
+    .swatch[data-color="red"] {
+      background: radial-gradient(circle at 42% 40%, #ff9848 0%, #cc1c2e 50%, #36050c 100%);
+      box-shadow: 0 0 10px rgba(214, 34, 52, 0.5);
+    }
+
+    .divider {
+      width: 1px;
+      height: 14px;
+      background: rgba(255, 255, 255, 0.14);
+      margin: 0 1px;
+    }
+
+    .blink-btn {
+      background: none;
+      border: none;
+      color: rgba(255, 255, 255, 0.72);
+      font-size: 11px;
+      letter-spacing: 0.04em;
+      cursor: pointer;
+      padding: 2px 4px;
+      transition: color 0.2s ease;
+    }
+
+    .blink-btn:hover {
+      color: #ffffff;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="glCanvas"></canvas>
+  <canvas id="lashCanvas"></canvas>
+
+  <div class="palette-bar" id="paletteBar" role="toolbar" aria-label="Колір райдужки">
+    <button class="swatch active" data-color="blue" title="Сапфір" aria-label="Сапфіровий колір"></button>
+    <button class="swatch" data-color="green" title="Смарагд" aria-label="Смарагдовий колір"></button>
+    <button class="swatch" data-color="amber" title="Бурштин" aria-label="Бурштиновий колір"></button>
+    <button class="swatch" data-color="silver" title="Крига" aria-label="Крижаний колір"></button>
+    <button class="swatch" data-color="red" title="Багрянець" aria-label="Багряний колір"></button>
+    <span class="divider"></span>
+    <button class="blink-btn" id="blinkBtn" title="Кліпнути">кліп</button>
+  </div>
+
+  <script>
+    (() => {
+      // Telegram Mini App full-screen support (iOS & Android)
+      if (window.Telegram && window.Telegram.WebApp) {
+        try {
+          window.Telegram.WebApp.ready();
+          window.Telegram.WebApp.expand();
+          if (window.Telegram.WebApp.setHeaderColor) window.Telegram.WebApp.setHeaderColor('#000000');
+          if (window.Telegram.WebApp.setBackgroundColor) window.Telegram.WebApp.setBackgroundColor('#000000');
+        } catch (_) {}
+      }
+
+      const params = new URLSearchParams(window.location.search);
+      const initialColor = (params.get('color') || 'blue').toLowerCase();
+
+      // Iris palettes: [outerDarkRGB, outerBrightRGB, centerRingRGB, causticTintRGB]
+      const IRIS_PALETTES = {
+        blue: {
+          dark:    [0.03, 0.14, 0.27],
+          bright:  [0.19, 0.54, 0.78],
+          center:  [0.78, 0.48, 0.13],
+          caustic: [0.02, 0.09, 0.14],
+        },
+        green: {
+          dark:    [0.03, 0.18, 0.11],
+          bright:  [0.18, 0.62, 0.36],
+          center:  [0.78, 0.54, 0.14],
+          caustic: [0.04, 0.13, 0.06],
+        },
+        amber: {
+          dark:    [0.16, 0.07, 0.02],
+          bright:  [0.68, 0.36, 0.09],
+          center:  [0.92, 0.68, 0.22],
+          caustic: [0.14, 0.08, 0.01],
+        },
+        silver: {
+          dark:    [0.11, 0.15, 0.20],
+          bright:  [0.54, 0.64, 0.74],
+          center:  [0.74, 0.76, 0.74],
+          caustic: [0.08, 0.10, 0.13],
+        },
+        red: {
+          dark:    [0.18, 0.02, 0.04],
+          bright:  [0.76, 0.10, 0.15],
+          center:  [0.94, 0.46, 0.12],
+          caustic: [0.15, 0.03, 0.02],
+        },
+      };
+
+      let targetPalette = IRIS_PALETTES[initialColor] || IRIS_PALETTES.blue;
+      const curPalette = {
+        dark:    targetPalette.dark.slice(),
+        bright:  targetPalette.bright.slice(),
+        center:  targetPalette.center.slice(),
+        caustic: targetPalette.caustic.slice(),
+      };
+
+      const swatches = Array.from(document.querySelectorAll('.swatch'));
+      function selectColor(name) {
+        const pal = IRIS_PALETTES[name] || IRIS_PALETTES.blue;
+        targetPalette = pal;
+        swatches.forEach((btn) => btn.classList.toggle('active', btn.dataset.color === name));
+      }
+      selectColor(IRIS_PALETTES[initialColor] ? initialColor : 'blue');
+
+      swatches.forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          selectColor(btn.dataset.color);
+        });
+      });
+
+      const glCanvas = document.getElementById('glCanvas');
+      const lashCanvas = document.getElementById('lashCanvas');
+      const lashCtx = lashCanvas.getContext('2d');
+
+      const gl = glCanvas.getContext('webgl', {
+        alpha: false,
+        antialias: false,
+        depth: false,
+        stencil: false,
+        powerPreference: 'high-performance',
+      }) || glCanvas.getContext('experimental-webgl', { alpha: false });
+
+      if (!gl) {
+        document.body.innerHTML = '<div style="color:#fff;display:grid;place-items:center;height:100vh;padding:24px;text-align:center;">WebGL не підтримується в цьому браузері.</div>';
+        return;
+      }
+
+      // --- Strict GLSL ES 1.00 Shaders (100% iPhone Safari / Metal / Android / Desktop safe) ---
+      const VERT_SRC = `
+        attribute vec2 a_pos;
+        void main() {
+          gl_Position = vec4(a_pos, 0.0, 1.0);
+        }
+      `;
+
+      const FRAG_SRC = `
+        #ifdef GL_FRAGMENT_PRECISION_HIGH
+        precision highp float;
+        #else
+        precision mediump float;
+        #endif
+
+        uniform vec2  u_res;
+        uniform float u_scale;
+        uniform vec2  u_look;
+        uniform float u_blink;
+        uniform float u_pupil;
+        uniform float u_squint;
+        uniform float u_time;
+        uniform vec3  u_irisDark;
+        uniform vec3  u_irisBright;
+        uniform vec3  u_irisCenter;
+        uniform vec3  u_causticTint;
+
+        float sq(float v) { return v * v; }
+
+        float hash2(vec2 p) {
+          return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+        }
+
+        float noise2(vec2 p) {
+          vec2 i = floor(p);
+          vec2 f = fract(p);
+          vec2 u = f * f * (3.0 - 2.0 * f);
+          return mix(
+            mix(hash2(i), hash2(i + vec2(1.0, 0.0)), u.x),
+            mix(hash2(i + vec2(0.0, 1.0)), hash2(i + vec2(1.0, 1.0)), u.x),
+            u.y
+          );
+        }
+
+        float fbm4(vec2 p) {
+          float v = 0.0;
+          float a = 0.5;
+          mat2 rot = mat2(2.03, 0.37, -0.37, 2.03);
+          for (int i = 0; i < 4; i++) {
+            v += a * noise2(p);
+            p = rot * p;
+            a *= 0.5;
+          }
+          return v;
+        }
+
+        float fbm3(vec2 p) {
+          float v = 0.0;
+          float a = 0.5;
+          mat2 rot = mat2(2.03, 0.37, -0.37, 2.03);
+          for (int i = 0; i < 3; i++) {
+            v += a * noise2(p);
+            p = rot * p;
+            a *= 0.5;
+          }
+          return v;
+        }
+
+        float polarFbm4(float ang, float rad, float freqA, float freqR) {
+          return fbm4(vec2(cos(ang) * freqA + rad * 0.35, sin(ang) * freqA + rad * freqR));
+        }
+
+        float polarFbm3(float ang, float rad, float freqA, float freqR) {
+          return fbm3(vec2(cos(ang) * freqA + rad * 0.35, sin(ang) * freqA + rad * freqR));
+        }
+
+        vec3 evalLids(float px, float lookY, float blink, float squint) {
+          float leftX = -1.03;
+          float rightX = 1.01;
+          float t = clamp((px - leftX) / (rightX - leftX), 0.0, 1.0);
+          float cornerTilt = 0.048 * (t - 0.45);
+          float archU = max(0.0, sin(3.14159265 * pow(max(t, 0.0001), 0.82)));
+          float archL = max(0.0, sin(3.14159265 * pow(max(t, 0.0001), 1.08)));
+
+          float gazeUpper = lookY > 0.0 ? lookY * 0.07 : lookY * 0.17;
+          float gazeLower = lookY * 0.05;
+
+          float openTop = cornerTilt + (0.56 + gazeUpper - squint * 0.08) * pow(max(archU, 0.0001), 0.86);
+          float openBot = cornerTilt - (0.43 - gazeLower - squint * 0.07) * pow(max(archL, 0.0001), 0.94);
+
+          float closeLine = mix(openBot, openTop, 0.16);
+          float yTop = mix(openTop, closeLine, blink);
+          float yBot = mix(openBot, closeLine, blink);
+          return vec3(yTop, yBot, t);
+        }
+
+        void main() {
+          vec2 p = (gl_FragCoord.xy - u_res * 0.5) / u_scale;
+          float x = p.x;
+          float y = p.y;
+
+          vec3 lids = evalLids(x, u_look.y, u_blink, u_squint);
+          float yTop = lids.x;
+          float yBot = lids.y;
+          float t = lids.z;
+
+          float leftX = -1.03;
+          float rightX = 1.01;
+          float inX = step(leftX, x) * step(x, rightX);
+          float dTop = yTop - y;
+          float dBot = y - yBot;
+          float dFissure = min(dTop, dBot);
+
+          float dxOut = max(max(leftX - x, x - rightX), 0.0);
+          float dyOut = max(-dFissure, 0.0);
+          float distOutside = length(vec2(dxOut, dyOut));
+
+          // Crisp antialiased eye fissure mask
+          float aa = 1.4 / u_scale;
+          float maskEye = inX * smoothstep(-aa * 1.4, aa * 1.4, dFissure);
+
+          // Studio upper-left key light
+          vec3 L = normalize(vec3(-0.46, 0.58, 0.67));
+
+          // --- 1. Dramatic Dark Studio Orbital Skin ---
+          float radOut = length(vec2(x * 0.78, (y - 0.03) * 1.18));
+          float vignette = smoothstep(1.18, 0.36, radOut);
+          float skinCoarse = fbm3(vec2(x * 4.8 + 2.1, y * 4.8 - 1.3));
+          float skinPore = noise2(vec2(x * 48.0, y * 48.0));
+
+          float xFade = smoothstep(-1.14, -0.84, x) * smoothstep(1.12, 0.82, x);
+          float sinT = max(0.0, sin(3.14159265 * t));
+
+          float creaseY = yTop + 0.145 + 0.075 * sinT * (1.0 - u_blink * 0.58);
+          float creaseDist = abs(y - creaseY);
+          float creaseShadow = 1.0 - 0.62 * exp(-creaseDist * creaseDist * 190.0) * sinT * xFade;
+
+          float rimAO = mix(0.16, 1.0, smoothstep(0.0, 0.068, distOutside));
+          float lidDome = clamp(0.40 + 0.48 * exp(-sq((y - 0.06) * 1.45)) - 0.16 * x, 0.08, 1.0);
+          float skinLit = vignette * lidDome * creaseShadow * rimAO * (0.90 + 0.07 * skinCoarse + 0.03 * skinPore);
+
+          vec3 skinCol = vec3(0.17, 0.115, 0.105) * skinLit;
+
+          float upperRidge = exp(-sq((y - (yTop + 0.075)) * 15.0)) * sinT * xFade * smoothstep(0.55, -0.45, x);
+          float lowerRidge = exp(-sq((y - (yBot - 0.085)) * 12.0)) * sinT * xFade * 0.45;
+          skinCol += vec3(0.11, 0.075, 0.068) * upperRidge * vignette;
+          skinCol += vec3(0.06, 0.040, 0.038) * lowerRidge * vignette;
+
+          // Subtle moist pinkish lower waterline rim
+          float waterDist = abs(y - (yBot - 0.015));
+          float waterline = exp(-waterDist * waterDist * 2800.0) * pow(max(sinT, 0.0001), 0.7) * (1.0 - u_blink) * inX;
+          skinCol += vec3(0.28, 0.145, 0.155) * waterline;
+
+          vec3 col = skinCol;
+
+          // --- 2. 3D Eyeball Interior ---
+          if (maskEye > 0.001) {
+            float R_BALL = 1.12;
+            float R_IRIS = 0.44;
+
+            float z = sqrt(max(0.02, R_BALL * R_BALL - dot(p, p)));
+            vec3 N = vec3(x, y, z) / R_BALL;
+
+            // Rotate normal into eyeball-local frame (inverse gaze)
+            float yaw = u_look.x * 0.52;
+            float pitch = u_look.y * 0.40;
+            float cosY = cos(-yaw);
+            float sinY = sin(-yaw);
+            float cosP = cos(pitch);
+            float sinP = sin(pitch);
+
+            float rx = N.x * cosY + N.z * sinY;
+            float rz1 = -N.x * sinY + N.z * cosY;
+            float ry = N.y * cosP - rz1 * sinP;
+            float rLocal = length(vec2(rx, ry));
+
+            // Corneal dome parallax refraction for realistic recessed iris depth
+            float corneaMask = smoothstep(R_IRIS * 1.05, R_IRIS * 0.72, rLocal);
+            vec2 irisXY = vec2(rx, ry) - N.xy * 0.075 * corneaMask;
+            float rIris = length(irisXY);
+            float ang = atan(irisXY.y, irisXY.x);
+
+            // --- Sclera ---
+            float ndl = max(0.0, dot(N, L));
+            float scleraWrap = 0.28 + 0.70 * ndl;
+            float cornerDark = smoothstep(1.06, 0.42, abs(x)) * 0.52 + 0.48;
+            vec3 sclera = vec3(0.88, 0.84, 0.82) * scleraWrap * cornerDark;
+
+            float cornerPink = smoothstep(0.48, 0.98, abs(x));
+            sclera = mix(sclera, sclera * vec3(1.05, 0.82, 0.80) + vec3(0.12, 0.0, 0.0) * scleraWrap, cornerPink * 0.65);
+
+            // Delicate branching micro-capillaries
+            float veinZone = smoothstep(R_IRIS + 0.04, R_IRIS + 0.40, rLocal);
+            float vAng = atan(y, x);
+            float vN1 = fbm4(vec2(cos(vAng) * 5.2 + x * 4.6, sin(vAng) * 5.2 + y * 4.6));
+            float vein1 = pow(clamp(1.0 - abs(vN1 - 0.50) * 19.0, 0.0001, 1.0), 2.5);
+            float vN2 = fbm3(vec2(x * 7.8 + 3.0, y * 7.8 - 2.0));
+            float vein2 = pow(clamp(1.0 - abs(vN2 - 0.52) * 21.0, 0.0001, 1.0), 2.5);
+            float veins = (vein1 * 0.65 + vein2 * 0.45) * veinZone * 0.34;
+            sclera = mix(sclera, vec3(0.60, 0.14, 0.16) * scleraWrap, veins);
+
+            vec3 eyeCol = sclera;
+
+            // --- Hyper-Detailed Macro Iris ---
+            float irisEdge = smoothstep(R_IRIS + 0.022, R_IRIS - 0.015, rIris);
+            if (irisEdge > 0.001) {
+              float rn = clamp((rIris - u_pupil) / max(0.05, R_IRIS - u_pupil), 0.0, 1.0);
+
+              float warp = (polarFbm3(ang, rn, 3.4, 2.2) - 0.5) * 0.40;
+              float fiberCoarse = polarFbm4(ang + warp * 0.25, rn * 0.75, 8.0, 1.6);
+              float fiberFine = polarFbm3(ang + warp * 0.12, rn * 1.4, 22.0, 2.2);
+              float fineStrands = 0.5 + 0.5 * sin(ang * 58.0 + fiberCoarse * 11.0);
+              float deepGrooves = pow(max(fiberCoarse * 0.52 + fiberFine * 0.30 + fineStrands * 0.18, 0.0001), 1.18);
+
+              float colCenter = 0.31 + (fiberCoarse - 0.5) * 0.15;
+              float collarette = exp(-sq((rn - colCenter) * 11.5));
+
+              float cryptN = polarFbm3(ang, rn * 3.0, 6.0, 3.4);
+              float crypts = smoothstep(0.28, 0.54, cryptN);
+
+              vec3 irisCol = mix(u_irisDark, u_irisBright, deepGrooves) * (0.52 + 0.48 * crypts);
+
+              float amberMask = smoothstep(0.54, 0.04, rn) * (0.42 + 0.58 * fiberCoarse) + collarette * 0.58;
+              vec3 centerCol = u_irisCenter * (0.55 + 0.45 * fiberFine);
+              irisCol = mix(irisCol, centerCol, clamp(amberMask * 0.72, 0.0, 0.86));
+
+              irisCol += vec3(0.17, 0.18, 0.14) * collarette * deepGrooves;
+
+              // Dark sculpted limbal ring
+              float limbus = smoothstep(0.72, 1.0, rn);
+              irisCol *= vec3(1.0 - 0.86 * limbus, 1.0 - 0.82 * limbus, 1.0 - 0.74 * limbus);
+
+              // Optical caustic light pooling on the opposite (lower-right) crescent of the concave iris
+              float causticDir = clamp(dot(irisXY, -L.xy), -0.5, 0.5);
+              float caustic = smoothstep(-0.14, 0.36, causticDir) * (1.0 - limbus * 0.55);
+              float irisLit = 0.44 + 0.96 * caustic + 0.16 * ndl;
+              irisCol = irisCol * irisLit + u_causticTint * caustic * deepGrooves;
+
+              // Jet-black pupil cavity
+              float pupilMask = smoothstep(u_pupil - 0.009, u_pupil + 0.014, rIris);
+              irisCol *= pupilMask;
+
+              eyeCol = mix(eyeCol, irisCol, irisEdge);
+            }
+
+            // --- Inner Tear Caruncle (nasal left corner) ---
+            float caruncle = smoothstep(-0.74, -0.94, x) * smoothstep(0.22, 0.02, abs(y + 0.02));
+            if (caruncle > 0.001) {
+              float cN = noise2(vec2(x * 16.0, y * 16.0));
+              vec3 carCol = vec3(0.52 + 0.14 * cN, 0.20 + 0.05 * cN, 0.21 + 0.05 * cN) * (0.50 + 0.50 * ndl);
+              eyeCol = mix(eyeCol, carCol, caruncle * 0.90);
+            }
+
+            // --- Eyelid Cast Shadow & Corner AO ---
+            float upperShadow = mix(0.16, 1.0, smoothstep(0.0, 0.27, dTop));
+            float lowerAO = mix(0.50, 1.0, smoothstep(0.0, 0.09, dBot));
+            float cornerAO = mix(0.36, 1.0, smoothstep(0.0, 0.20, min(x - leftX, rightX - x)));
+            eyeCol *= upperShadow * lowerAO * cornerAO;
+
+            // --- Wet Corneal Dome Catchlights ---
+            vec2 cDomeXY = vec2(rx, ry) * 1.75 + N.xy * 0.22;
+            float cDomeZ = sqrt(max(0.05, 1.0 - clamp(dot(cDomeXY, cDomeXY), 0.0, 0.95)));
+            vec3 bN = normalize(vec3(cDomeXY, cDomeZ));
+
+            // Curved upper-left studio softbox window reflection
+            vec2 g1 = bN.xy - vec2(-0.36, 0.34);
+            vec2 w1 = vec2(g1.x * 0.92 + g1.y * 0.38, -g1.x * 0.38 + g1.y * 0.92);
+            float boxD = max(abs(w1.x) - 0.11, abs(w1.y) - 0.075);
+            float softboxGlint = smoothstep(0.045, -0.008, boxD) * 0.94 * corneaMask;
+            float softboxHalo = exp(-dot(g1, g1) * 26.0) * 0.26 * corneaMask;
+
+            // Secondary pinpoint fill reflection
+            vec2 g2 = bN.xy - vec2(0.34, -0.28);
+            float glint2 = smoothstep(0.072, 0.025, length(g2)) * 0.56 * corneaMask;
+
+            // Subtle wet sclera specular sheen
+            vec3 H1 = normalize(L + vec3(0.0, 0.0, 1.0));
+            float scleraSpec = pow(max(0.0001, dot(N, H1)), 36.0) * 0.18;
+
+            // Glistening tear meniscus along lower lid edge
+            float tearLine = exp(-sq((dBot - 0.017) * 62.0)) * (0.20 + 0.50 * pow(max(sinT, 0.0001), 1.4));
+
+            // Tiny moist pinpoint sparkle on nasal caruncle
+            float carSpark = exp(-sq((x + 0.87) * 28.0) - sq((y + 0.02) * 28.0)) * 0.45 * (1.0 - u_blink);
+
+            float glintVis = smoothstep(0.0, 0.045, dTop);
+            float totalSpec = (softboxGlint + softboxHalo + glint2 + scleraSpec) * glintVis + tearLine * 0.58 + carSpark;
+            eyeCol += vec3(0.98, 0.99, 1.03) * totalSpec;
+
+            col = mix(col, eyeCol, maskEye);
+          }
+
+          // Filmic ACES tone mapping & sRGB gamma
+          col = max(col, vec3(0.0));
+          col = (col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14);
+          col = pow(clamp(col, 0.0001, 1.0), vec3(1.0 / 2.2));
+
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `;
+
+      function compileShader(type, src) {
+        const s = gl.createShader(type);
+        gl.shaderSource(s, src);
+        gl.compileShader(s);
+        if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+          console.error('Shader error:', gl.getShaderInfoLog(s));
+          return null;
+        }
+        return s;
+      }
+
+      const vs = compileShader(gl.VERTEX_SHADER, VERT_SRC);
+      const fs = compileShader(gl.FRAGMENT_SHADER, FRAG_SRC);
+      const prog = gl.createProgram();
+      gl.attachShader(prog, vs);
+      gl.attachShader(prog, fs);
+      gl.linkProgram(prog);
+      gl.useProgram(prog);
+
+      const quad = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, quad);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+      const aPos = gl.getAttribLocation(prog, 'a_pos');
+      gl.enableVertexAttribArray(aPos);
+      gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+
+      const uRes = gl.getUniformLocation(prog, 'u_res');
+      const uScale = gl.getUniformLocation(prog, 'u_scale');
+      const uLook = gl.getUniformLocation(prog, 'u_look');
+      const uBlink = gl.getUniformLocation(prog, 'u_blink');
+      const uPupil = gl.getUniformLocation(prog, 'u_pupil');
+      const uSquint = gl.getUniformLocation(prog, 'u_squint');
+      const uTime = gl.getUniformLocation(prog, 'u_time');
+      const uIrisDark = gl.getUniformLocation(prog, 'u_irisDark');
+      const uIrisBright = gl.getUniformLocation(prog, 'u_irisBright');
+      const uIrisCenter = gl.getUniformLocation(prog, 'u_irisCenter');
+      const uCausticTint = gl.getUniformLocation(prog, 'u_causticTint');
+
+      // --- Viewport sizing (iPhone Safari + visualViewport safe) ---
+      let W = 1, H = 1, DPR = 1, eyeScale = 200;
+
+      function getViewportSize() {
+        if (window.visualViewport) {
+          return {
+            w: Math.round(window.visualViewport.width),
+            h: Math.round(window.visualViewport.height),
+          };
+        }
+        return { w: window.innerWidth, h: window.innerHeight };
+      }
+
+      function resize() {
+        const vp = getViewportSize();
+        DPR = Math.min(window.devicePixelRatio || 1, 2);
+        W = Math.max(1, vp.w);
+        H = Math.max(1, vp.h);
+
+        glCanvas.width = Math.floor(W * DPR);
+        glCanvas.height = Math.floor(H * DPR);
+        glCanvas.style.width = W + 'px';
+        glCanvas.style.height = H + 'px';
+
+        lashCanvas.width = glCanvas.width;
+        lashCanvas.height = glCanvas.height;
+        lashCanvas.style.width = W + 'px';
+        lashCanvas.style.height = H + 'px';
+
+        gl.viewport(0, 0, glCanvas.width, glCanvas.height);
+
+        // Fit full [-1.03, 1.01] eye width gracefully on both narrow iPhone portrait and wide desktop
+        eyeScale = Math.min(W * 0.44, H * 0.40);
+      }
+
+      window.addEventListener('resize', resize);
+      window.addEventListener('orientationchange', () => setTimeout(resize, 120));
+      if (window.visualViewport) {
+        window.visualViewport.addEventListener('resize', resize);
+      }
+      resize();
+
+      // --- Deterministic procedural curved eyelashes (synced 1:1 to GLSL evalLids!) ---
+      function clamp(x, a, b) { return x < a ? a : x > b ? b : x; }
+      function mix(a, b, t) { return a + (b - a) * t; }
+
+      function evalLidsJS(px, lookY, blink, squint) {
+        const leftX = -1.03, rightX = 1.01;
+        const t = clamp((px - leftX) / (rightX - leftX), 0, 1);
+        const cornerTilt = 0.048 * (t - 0.45);
+        const archU = Math.max(0, Math.sin(Math.PI * Math.pow(Math.max(t, 0.0001), 0.82)));
+        const archL = Math.max(0, Math.sin(Math.PI * Math.pow(Math.max(t, 0.0001), 1.08)));
+        const gazeUpper = lookY > 0 ? lookY * 0.07 : lookY * 0.17;
+        const gazeLower = lookY * 0.05;
+        const openTop = cornerTilt + (0.56 + gazeUpper - squint * 0.08) * Math.pow(Math.max(archU, 0.0001), 0.86);
+        const openBot = cornerTilt - (0.43 - gazeLower - squint * 0.07) * Math.pow(Math.max(archL, 0.0001), 0.94);
+        const closeLine = mix(openBot, openTop, 0.16);
+        return {
+          yTop: mix(openTop, closeLine, blink),
+          yBot: mix(openBot, closeLine, blink),
+          t,
+        };
+      }
+
+      // Deterministic PRNG so eyelashes look hand-crafted and organic
+      function seeded(seed) {
+        const x = Math.sin(seed * 127.1 + 311.7) * 43758.5453;
+        return x - Math.floor(x);
+      }
+
+      const UPPER_LASHES = Array.from({ length: 44 }, (_, i) => {
+        const frac = (i + 0.5) / 44;
+        const t = 0.07 + frac * 0.88;
+        const r1 = seeded(i * 3 + 1);
+        const r2 = seeded(i * 3 + 2);
+        const r3 = seeded(i * 3 + 3);
+        // Longer & gracefully fanned toward outer corner (right side)
+        const env = Math.sin(Math.PI * Math.pow(frac, 0.82));
+        const outerBoost = 0.72 + 0.55 * frac;
+        return {
+          t,
+          len: (0.14 + 0.18 * env * outerBoost) * (0.84 + 0.30 * r1),
+          angleBias: (frac - 0.42) * 0.95 + (r2 - 0.5) * 0.24,
+          curl: 0.32 + 0.26 * r3,
+          width: (1.15 + 1.05 * env) * (0.85 + 0.3 * r1),
+          alpha: 0.62 + 0.32 * env,
+        };
+      });
+
+      const LOWER_LASHES = Array.from({ length: 28 }, (_, i) => {
+        const frac = (i + 0.5) / 28;
+        const t = 0.14 + frac * 0.78;
+        const r1 = seeded(i * 5 + 101);
+        const r2 = seeded(i * 5 + 102);
+        const env = Math.sin(Math.PI * frac);
+        return {
+          t,
+          len: (0.065 + 0.075 * env) * (0.82 + 0.34 * r1),
+          angleBias: (frac - 0.45) * 0.78 + (r2 - 0.5) * 0.22,
+          width: 0.8 + 0.65 * env,
+          alpha: 0.36 + 0.26 * env,
+        };
+      });
+
+      function drawLashes(lookY, blink, squint) {
+        lashCtx.setTransform(DPR, 0, 0, DPR, 0, 0);
+        lashCtx.clearRect(0, 0, W, H);
+
+        const cx = W * 0.5;
+        const cy = H * 0.5;
+        const toSX = (x) => cx + x * eyeScale;
+        const toSY = (y) => cy - y * eyeScale;
+        const leftX = -1.03, rightX = 1.01;
+
+        lashCtx.lineCap = 'round';
+        lashCtx.lineJoin = 'round';
+
+        // Soft dark upper lash-line eyeliner contour (grounds the eyelash roots realistically)
+        lashCtx.beginPath();
+        for (let s = 0; s <= 48; s++) {
+          const x = mix(leftX, rightX, s / 48);
+          const y = evalLidsJS(x, lookY, blink, squint).yTop;
+          const sx = toSX(x), sy = toSY(y);
+          if (s === 0) lashCtx.moveTo(sx, sy);
+          else lashCtx.lineTo(sx, sy);
+        }
+        lashCtx.strokeStyle = 'rgba(8, 5, 6, 0.82)';
+        lashCtx.lineWidth = Math.max(1.8, eyeScale * 0.018);
+        lashCtx.stroke();
+
+        // Draw curved upper eyelashes (sweep smoothly downward during blink!)
+        const blinkSweep = 1.0 - blink * 1.65;
+        for (let i = 0; i < UPPER_LASHES.length; i++) {
+          const l = UPPER_LASHES[i];
+          const x = mix(leftX, rightX, l.t);
+          const lid = evalLidsJS(x, lookY, blink, squint);
+
+          // Estimate local tangent along upper eyelid
+          const eps = 0.015;
+          const yL = evalLidsJS(x - eps, lookY, blink, squint).yTop;
+          const yR = evalLidsJS(x + eps, lookY, blink, squint).yTop;
+          const slope = (yR - yL) / (2 * eps);
+
+          // Outward perpendicular direction + natural outward fan
+          const baseAngle = Math.atan2(1.0, -slope) - l.angleBias;
+          const lenPx = l.len * eyeScale * (1.0 - blink * 0.16);
+
+          const x0 = toSX(x);
+          const y0 = toSY(lid.yTop - 0.004);
+
+          // Control point & curled tip (flips gracefully downward when lid closes!)
+          const dirX = Math.cos(baseAngle);
+          const dirY = -Math.sin(baseAngle) * blinkSweep;
+          const cpx = x0 + dirX * lenPx * 0.52;
+          const cpy = y0 + dirY * lenPx * 0.42;
+          const x1 = x0 + (dirX + l.angleBias * 0.25) * lenPx;
+          const y1 = y0 + (dirY - l.curl * 0.35 * blinkSweep) * lenPx;
+
+          const grad = lashCtx.createLinearGradient(x0, y0, x1, y1);
+          grad.addColorStop(0, `rgba(6, 4, 5, ${l.alpha.toFixed(2)})`);
+          grad.addColorStop(0.65, `rgba(12, 8, 9, ${(l.alpha * 0.72).toFixed(2)})`);
+          grad.addColorStop(1, 'rgba(12, 8, 9, 0.0)');
+
+          lashCtx.strokeStyle = grad;
+          lashCtx.lineWidth = l.width * Math.max(0.7, eyeScale / 240);
+          lashCtx.beginPath();
+          lashCtx.moveTo(x0, y0);
+          lashCtx.quadraticCurveTo(cpx, cpy, x1, y1);
+          lashCtx.stroke();
+        }
+
+        // Draw delicate lower eyelashes
+        const lowerFade = 1.0 - blink * 0.65;
+        if (lowerFade > 0.05) {
+          for (let i = 0; i < LOWER_LASHES.length; i++) {
+            const l = LOWER_LASHES[i];
+            const x = mix(leftX, rightX, l.t);
+            const lid = evalLidsJS(x, lookY, blink, squint);
+            const x0 = toSX(x);
+            const y0 = toSY(lid.yBot - 0.016);
+            const lenPx = l.len * eyeScale;
+            const x1 = x0 + l.angleBias * lenPx * 0.85;
+            const y1 = y0 + lenPx;
+            const cpx = x0 + l.angleBias * lenPx * 0.35;
+            const cpy = y0 + lenPx * 0.6;
+
+            const grad = lashCtx.createLinearGradient(x0, y0, x1, y1);
+            grad.addColorStop(0, `rgba(12, 7, 8, ${(l.alpha * lowerFade).toFixed(2)})`);
+            grad.addColorStop(1, 'rgba(12, 7, 8, 0.0)');
+
+            lashCtx.strokeStyle = grad;
+            lashCtx.lineWidth = l.width * Math.max(0.65, eyeScale / 250);
+            lashCtx.beginPath();
+            lashCtx.moveTo(x0, y0);
+            lashCtx.quadraticCurveTo(cpx, cpy, x1, y1);
+            lashCtx.stroke();
+          }
+        }
+      }
+
+      // --- Living Biological Eye State (gaze, saccades, pupil dilation, blinking, idle curiosity) ---
+      let pointerActive = false;
+      let lastPointerTime = -10;
+      let pointerTargetX = 0;
+      let pointerTargetY = 0;
+      let pointerProx = 0; // 1 when cursor/finger is right over the eye, 0 at edges
+      let isPressing = false;
+
+      let lookX = 0, lookY = 0;
+      let velX = 0, velY = 0;
+      let saccadeX = 0, saccadeY = 0;
+      let nextSaccadeAt = 1.5;
+
+      let idleTargetX = 0, idleTargetY = 0;
+      let nextIdleMoveAt = 2.5;
+
+      let pupilR = 0.145;
+      let squint = 0;
+
+      // Natural blinking scheduler
+      let blinkVal = 0;
+      let blinkPhase = -1; // >= 0 while blinking
+      let nextBlinkAt = 3.2;
+      let pendingDoubleBlink = false;
+
+      function triggerBlink() {
+        if (blinkPhase < 0 || blinkPhase > 0.22) {
+          blinkPhase = 0;
+        }
+      }
+
+      document.getElementById('blinkBtn').addEventListener('click', (e) => {
+        e.stopPropagation();
+        triggerBlink();
+      });
+
+      function updatePointerFromClient(clientX, clientY) {
+        const now = performance.now() / 1000;
+        pointerActive = true;
+        lastPointerTime = now;
+
+        const dx = (clientX - W * 0.5) / Math.max(140, Math.min(W, H) * 0.5);
+        const dy = (H * 0.5 - clientY) / Math.max(140, Math.min(W, H) * 0.5);
+        const dist = Math.hypot(dx, dy);
+
+        // Smooth nonlinear saturation so edges of screen never over-rotate the eyeball unrealistically
+        const maxLook = 0.92;
+        const sat = dist > 0.0001 ? Math.tanh(dist * 0.95) * maxLook / dist : 0;
+        pointerTargetX = clamp(dx * sat, -0.88, 0.88);
+        pointerTargetY = clamp(dy * sat, -0.76, 0.76);
+        pointerProx = Math.exp(-dist * dist * 1.45);
+      }
+
+      window.addEventListener('mousemove', (e) => {
+        updatePointerFromClient(e.clientX, e.clientY);
+      }, { passive: true });
+
+      window.addEventListener('mousedown', (e) => {
+        if (e.target.closest && e.target.closest('.palette-bar')) return;
+        isPressing = true;
+        updatePointerFromClient(e.clientX, e.clientY);
+        triggerBlink();
+      });
+      window.addEventListener('mouseup', () => { isPressing = false; });
+      window.addEventListener('mouseleave', () => { isPressing = false; });
+
+      // Full iPhone / touch tracking with scroll-bounce prevention
+      glCanvas.addEventListener('touchstart', (e) => {
+        if (e.touches.length === 1) {
+          isPressing = true;
+          updatePointerFromClient(e.touches[0].clientX, e.touches[0].clientY);
+        }
+      }, { passive: true });
+
+      glCanvas.addEventListener('touchmove', (e) => {
+        if (e.touches.length === 1) {
+          e.preventDefault();
+          updatePointerFromClient(e.touches[0].clientX, e.touches[0].clientY);
+        }
+      }, { passive: false });
+
+      glCanvas.addEventListener('touchend', () => {
+        isPressing = false;
+      }, { passive: true });
+      glCanvas.addEventListener('touchcancel', () => {
+        isPressing = false;
+      }, { passive: true });
+
+      // --- Main 60 FPS Animation Loop ---
+      let prevTime = performance.now();
+
+      function frame(now) {
+        const dt = Math.min(0.05, (now - prevTime) / 1000);
+        prevTime = now;
+        const t = now / 1000;
+
+        // Smooth iris palette morph
+        const palRate = Math.min(1, dt * 4.5);
+        for (let k = 0; k < 3; k++) {
+          curPalette.dark[k]    += (targetPalette.dark[k]    - curPalette.dark[k])    * palRate;
+          curPalette.bright[k]  += (targetPalette.bright[k]  - curPalette.bright[k])  * palRate;
+          curPalette.center[k]  += (targetPalette.center[k]  - curPalette.center[k])  * palRate;
+          curPalette.caustic[k] += (targetPalette.caustic[k] - curPalette.caustic[k]) * palRate;
+        }
+
+        // Autonomous curious glance if idle for > 4s (keeps it hypnotic on mobile when untouched)
+        const idleSeconds = t - lastPointerTime;
+        const isIdle = !pointerActive || idleSeconds > 4.2;
+
+        if (isIdle) {
+          if (t >= nextIdleMoveAt) {
+            // 40% chance to look directly back at the viewer, 60% curious glance
+            if (Math.random() < 0.42) {
+              idleTargetX = (Math.random() - 0.5) * 0.14;
+              idleTargetY = (Math.random() - 0.5) * 0.10;
+            } else {
+              const ang = Math.random() * Math.PI * 2;
+              const rad = 0.28 + Math.random() * 0.45;
+              idleTargetX = Math.cos(ang) * rad;
+              idleTargetY = Math.sin(ang) * rad * 0.65;
+            }
+            nextIdleMoveAt = t + 1.4 + Math.random() * 2.4;
+          }
+          pointerProx *= Math.pow(0.35, dt);
+        }
+
+        // Subtle biological micro-saccades (makes the eye feel genuinely alive!)
+        if (t >= nextSaccadeAt) {
+          saccadeX = (Math.random() - 0.5) * 0.036;
+          saccadeY = (Math.random() - 0.5) * 0.028;
+          nextSaccadeAt = t + 0.7 + Math.random() * 1.9;
+        }
+
+        const goalX = (isIdle ? idleTargetX : pointerTargetX) + saccadeX + Math.sin(t * 2.3) * 0.006;
+        const goalY = (isIdle ? idleTargetY : pointerTargetY) + saccadeY + Math.cos(t * 1.9) * 0.005;
+
+        // Fast, realistic critically-damped eye-muscle spring
+        const stiffness = isIdle ? 55.0 : 125.0;
+        const damping = isIdle ? 13.5 : 21.0;
+        velX += ((goalX - lookX) * stiffness - velX * damping) * dt;
+        velY += ((goalY - lookY) * stiffness - velY * damping) * dt;
+        lookX = clamp(lookX + velX * dt, -0.92, 0.92);
+        lookY = clamp(lookY + velY * dt, -0.82, 0.82);
+
+        // Living pupil dilation (dilates subtly when cursor/finger approaches + natural hippus wave)
+        const hippus = Math.sin(t * 1.7) * 0.006 + Math.sin(t * 0.73) * 0.005;
+        const targetPupil = 0.138 + pointerProx * 0.052 + (isPressing ? -0.024 : 0) + hippus;
+        pupilR += (clamp(targetPupil, 0.095, 0.215) - pupilR) * Math.min(1, dt * 5.0);
+
+        // Subtle squint when pressing or looking closely
+        const targetSquint = isPressing ? 0.55 : pointerProx * 0.14;
+        squint += (targetSquint - squint) * Math.min(1, dt * 7.0);
+
+        // Spontaneous blinking (fast 105ms close, 30ms hold, smooth 175ms open)
+        if (blinkPhase < 0 && t >= nextBlinkAt) {
+          blinkPhase = 0;
+          pendingDoubleBlink = Math.random() < 0.18;
+          nextBlinkAt = t + 2.8 + Math.random() * 3.8;
+        }
+
+        if (blinkPhase >= 0) {
+          blinkPhase += dt;
+          const tClose = 0.105;
+          const tHold = 0.032;
+          const tOpen = 0.175;
+          if (blinkPhase < tClose) {
+            const k = blinkPhase / tClose;
+            blinkVal = k * k * (3 - 2 * k);
+          } else if (blinkPhase < tClose + tHold) {
+            blinkVal = 1.0;
+          } else if (blinkPhase < tClose + tHold + tOpen) {
+            const k = 1.0 - (blinkPhase - tClose - tHold) / tOpen;
+            blinkVal = k * k * (3 - 2 * k);
+          } else {
+            blinkVal = 0.0;
+            blinkPhase = -1;
+            if (pendingDoubleBlink) {
+              pendingDoubleBlink = false;
+              nextBlinkAt = t + 0.16;
+            }
+          }
+        }
+
+        // --- Render WebGL Eye ---
+        gl.uniform2f(uRes, glCanvas.width, glCanvas.height);
+        gl.uniform1f(uScale, eyeScale * DPR);
+        gl.uniform2f(uLook, lookX, lookY);
+        gl.uniform1f(uBlink, blinkVal);
+        gl.uniform1f(uPupil, pupilR);
+        gl.uniform1f(uSquint, squint);
+        gl.uniform1f(uTime, t);
+        gl.uniform3fv(uIrisDark, curPalette.dark);
+        gl.uniform3fv(uIrisBright, curPalette.bright);
+        gl.uniform3fv(uIrisCenter, curPalette.center);
+        gl.uniform3fv(uCausticTint, curPalette.caustic);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+        // --- Render Synced Eyelashes Overlay ---
+        drawLashes(lookY, blinkVal, squint);
+
+        requestAnimationFrame(frame);
+      }
+
+      requestAnimationFrame(frame);
+    })();
+  </script>
+</body>
+</html>
